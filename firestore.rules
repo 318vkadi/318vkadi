@@ -1,0 +1,159 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidCareerSave(data, ownerUid) {
+      return data.keys().hasAll(['ownerId', 'playerName', 'rank', 'xp', 'matchesPlayed', 'wins', 'runs', 'wickets', 'highScore', 'trophies', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'playerName', 'rank', 'xp', 'matchesPlayed', 'wins', 'runs', 'wickets', 'highScore', 'trophies', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == ownerUid
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40
+        && data.rank in ['Rookie', 'Club Pro', 'Domestic Star', 'International', 'World Legend']
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.matchesPlayed is number && data.matchesPlayed >= 0 && data.matchesPlayed <= 100000
+        && data.wins is number && data.wins >= 0 && data.wins <= data.matchesPlayed
+        && data.runs is number && data.runs >= 0 && data.runs <= 5000000
+        && data.wickets is number && data.wickets >= 0 && data.wickets <= 50000
+        && data.highScore is number && data.highScore >= 0 && data.highScore <= 5000
+        && data.trophies is list && data.trophies.size() <= 40
+        && (data.trophies.size() == 0 || data.trophies[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomTeam(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'shortCode', 'primaryColor', 'accentColor', 'homeStadiumId', 'players', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'shortCode', 'primaryColor', 'accentColor', 'homeStadiumId', 'players', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 40
+        && data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 4 && data.shortCode.matches('^[A-Z0-9]+$')
+        && data.primaryColor is string && data.primaryColor.size() >= 4 && data.primaryColor.size() <= 9 && data.primaryColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 9 && data.accentColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.homeStadiumId is string && data.homeStadiumId.size() >= 1 && data.homeStadiumId.size() <= 40
+        && data.players is list && data.players.size() >= 1 && data.players.size() <= 16
+        && data.players[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll(['ownerId', 'visibility', 'playerName', 'teamCode', 'format', 'score', 'wickets', 'strikeRate', 'label', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'visibility', 'playerName', 'teamCode', 'format', 'score', 'wickets', 'strikeRate', 'label', 'createdAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.visibility == 'public'
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40
+        && data.teamCode is string && data.teamCode.size() >= 2 && data.teamCode.size() <= 4
+        && data.format in ['T20', 'ODI', 'TEST', 'IPL', 'BBL', 'CAREER', 'MINIGAME']
+        && data.score is number && data.score >= 0 && data.score <= 5000
+        && data.wickets is number && data.wickets >= 0 && data.wickets <= 20
+        && data.strikeRate is number && data.strikeRate >= 0 && data.strikeRate <= 600
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 60
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTournament(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'format', 'teamIds', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'format', 'teamIds', 'championId', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 50
+        && data.format in ['T20', 'ODI', 'TEST', 'IPL', 'BBL']
+        && data.teamIds is list && data.teamIds.size() >= 2 && data.teamIds.size() <= 16
+        && data.teamIds[0] is string
+        && (!('championId' in data) || (data.championId is string && data.championId.size() <= 60))
+        && data.status in ['active', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection check document (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Private per-user career saves
+    match /users/{userId}/career/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      allow create: if isVerified() && isValidId(userId) && isValidId(docId) && isOwner(userId)
+        && isValidCareerSave(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(docId) && isOwner(userId)
+        && isValidCareerSave(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'rank', 'xp', 'matchesPlayed', 'wins', 'runs', 'wickets', 'highScore', 'trophies', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(docId) && isOwner(userId);
+    }
+
+    // User-created custom teams
+    match /customTeams/{teamId} {
+      allow get: if isValidId(teamId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(teamId)
+        && isValidCustomTeam(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(teamId) && existing().ownerId == request.auth.uid
+        && isValidCustomTeam(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'primaryColor', 'accentColor', 'homeStadiumId', 'players', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(teamId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Public leaderboard (no PII, strict schema, owner-delete only)
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId) && existing().visibility == 'public';
+      allow list: if resource.data.visibility == 'public';
+      allow create: if isVerified() && isValidId(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(entryId) && existing().ownerId == request.auth.uid;
+    }
+
+    // User-created custom tournaments
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(tournamentId)
+        && isValidTournament(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(tournamentId) && existing().ownerId == request.auth.uid
+        && existing().status != 'completed'
+        && isValidTournament(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'championId', 'status', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(tournamentId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

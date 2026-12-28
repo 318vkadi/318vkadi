@@ -1,0 +1,6 @@
+{
+  "name": "318",
+  "description": "Classic 2D Stick Cricket game with 2026 international, IPL, and BBL squads, realistic swing/spin/edge physics, DRS reviews, career mode, practice nets, custom team creator, leaderboards, and online WebSocket multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
